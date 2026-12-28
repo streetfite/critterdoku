@@ -1,0 +1,19 @@
+{
+  "name": "Critterdoku",
+  "short_name": "Critterdoku",
+  "description": "Cozy ad-free logic puzzle game — one critter per row, column, and color patch. No touching!",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F7F1E5",
+  "theme_color": "#F7F1E5",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

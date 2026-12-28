@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+  <rect width="192" height="192" rx="44" fill="#F7F1E5"/>
+  <rect x="20" y="20" width="72" height="72" rx="16" fill="#E98672"/>
+  <rect x="100" y="20" width="72" height="72" rx="16" fill="#6BB6B0"/>
+  <rect x="20" y="100" width="72" height="72" rx="16" fill="#F0B95B"/>
+  <rect x="100" y="100" width="72" height="72" rx="16" fill="#9B89C4"/>
+  <!-- Cute Otter Head centered -->
+  <g transform="translate(96 98)">
+    <circle cx="-38" cy="-26" r="14" fill="#8C5D3C"/>
+    <circle cx="38" cy="-26" r="14" fill="#8C5D3C"/>
+    <circle cx="-38" cy="-26" r="7" fill="#D9B391"/>
+    <circle cx="38" cy="-26" r="7" fill="#D9B391"/>
+    <ellipse cx="0" cy="0" rx="48" ry="42" fill="#9E6B47"/>
+    <ellipse cx="0" cy="11" rx="34" ry="26" fill="#F5E4CE"/>
+    <circle cx="-18" cy="-6" r="6" fill="#2A1D15"/>
+    <circle cx="18" cy="-6" r="6" fill="#2A1D15"/>
+    <circle cx="-16" cy="-8" r="2" fill="#FFFFFF"/>
+    <circle cx="20" cy="-8" r="2" fill="#FFFFFF"/>
+    <ellipse cx="-28" cy="7" rx="7" ry="4.5" fill="#F09D8E" opacity="0.7"/>
+    <ellipse cx="28" cy="7" rx="7" ry="4.5" fill="#F09D8E" opacity="0.7"/>
+    <ellipse cx="0" cy="4" rx="10" ry="7" fill="#3B271B"/>
+    <path d="M-8 14 Q0 22 8 14" stroke="#3B271B" stroke-width="3.5" fill="none" stroke-linecap="round"/>
+  </g>
+</svg>
