@@ -1,4 +1,4 @@
-const CACHE_NAME = 'critterdoku-v2';
+const CACHE_NAME = 'critterdoku-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

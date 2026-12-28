@@ -186,6 +186,23 @@ export class BoardView {
   }
 
   private bindPointerEvents(): void {
+    // Prevent iOS Safari native double-tap zoom on rapid taps inside the puzzle grid
+    let lastTouchEnd = 0;
+    this.gridEl.addEventListener(
+      'touchend',
+      (e) => {
+        const now = performance.now();
+        if (now - lastTouchEnd <= 420) {
+          e.preventDefault();
+        }
+        lastTouchEnd = now;
+      },
+      { passive: false }
+    );
+    this.gridEl.addEventListener('dblclick', (e) => {
+      e.preventDefault();
+    });
+
     this.gridEl.addEventListener('pointerdown', (e) => {
       if (e.button !== 0 && e.pointerType === 'mouse') return;
       const cell = this.getCellFromPoint(e.clientX, e.clientY);
