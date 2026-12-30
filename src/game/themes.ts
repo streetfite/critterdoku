@@ -3,16 +3,31 @@ export type ThemeId =
   | 'fox'
   | 'capybara'
   | 'frog'
+  | 'hedgehog'
+  | 'bunny'
   | 'owl'
+  | 'redpanda'
   | 'bee'
+  | 'shiba'
+  | 'axolotl'
+  | 'koala'
   | 'penguin'
   | 'cat';
 
 export interface ThemeUnlockRule {
-  type: 'free' | 'points' | 'daily_streak_or_points';
+  type: 'free' | 'points' | 'points_or_clean' | 'points_or_level' | 'daily_streak_or_points';
   points?: number;
+  cleanSolves?: number;
+  campaignLevel?: number;
   dailyStreak?: number;
   label: string;
+}
+
+export interface ThemeUnlockProgress {
+  lifetimePoints: number;
+  cleanSolves: number;
+  campaignLevel: number;
+  bestDailyStreak: number;
 }
 
 export interface CritterTheme {
@@ -94,8 +109,8 @@ export const THEMES: CritterTheme[] = [
     tagline: 'Clever foxes keep their distance.',
     winLine: 'Sly, cozy, and spotless!',
     strikeTitle: 'Out of berries!',
-    strikeLine: "The foxes trotted back to their den. Refill the berry basket to try again.",
-    unlock: { type: 'points', points: 2000, label: '2,000 lifetime pts' },
+    strikeLine: 'The foxes trotted back to their den. Refill the berry basket to try again.',
+    unlock: { type: 'points', points: 10_000, label: '10,000 pts' },
     critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
       <polygon points="12,11 26,22 14,32" fill="#D96B43"/>
       <polygon points="52,11 38,22 50,32" fill="#D96B43"/>
@@ -140,18 +155,14 @@ export const THEMES: CritterTheme[] = [
     winLine: 'Peak hot-spring serenity achieved.',
     strikeTitle: 'Out of yuzu!',
     strikeLine: 'The capybaras sank below the bubbles. Drop in fresh yuzu to lure them up.',
-    unlock: { type: 'points', points: 5000, label: '5,000 lifetime pts' },
+    unlock: { type: 'points', points: 25_000, label: '25,000 pts' },
     critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
-      <!-- Tiny yuzu on head -->
       <circle cx="32" cy="13" r="6.5" fill="#F2AE3D"/>
       <path d="M32 6.5 Q36 4 38 7" stroke="#5A9656" stroke-width="2.2" fill="none" stroke-linecap="round"/>
-      <!-- Ears -->
       <ellipse cx="16" cy="24" rx="5" ry="6" fill="#8C6245"/>
       <ellipse cx="48" cy="24" rx="5" ry="6" fill="#8C6245"/>
-      <!-- Snouty chill head -->
       <rect x="13" y="20" width="38" height="33" rx="16" fill="#A67956"/>
       <ellipse cx="32" cy="41" rx="14" ry="10.5" fill="#C49A76"/>
-      <!-- Chill half-closed eyes -->
       <g class="critter-eyes">
         <path d="M20 31 Q24 28.5 28 31" stroke="#2D1E14" stroke-width="2.6" fill="none" stroke-linecap="round"/>
         <path d="M36 31 Q40 28.5 44 31" stroke="#2D1E14" stroke-width="2.6" fill="none" stroke-linecap="round"/>
@@ -185,7 +196,7 @@ export const THEMES: CritterTheme[] = [
     winLine: 'Ribbiting deduction!',
     strikeTitle: 'Out of lily pads!',
     strikeLine: 'The frogs splashed under the pond. Lay out fresh lily pads to start again.',
-    unlock: { type: 'points', points: 10000, label: '10,000 lifetime pts' },
+    unlock: { type: 'points', points: 50_000, label: '50,000 pts' },
     critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
       <circle cx="20" cy="21" r="9.5" fill="#6BB377"/>
       <circle cx="44" cy="21" r="9.5" fill="#6BB377"/>
@@ -209,6 +220,88 @@ export const THEMES: CritterTheme[] = [
     </svg>`,
   },
   {
+    id: 'hedgehog',
+    name: 'Hedgehog Burrow',
+    critterSingular: 'hedgehog',
+    critterPlural: 'hedgehogs',
+    treatSingular: 'mushroom',
+    treatPlural: 'mushrooms',
+    critterEmoji: '🦔',
+    treatEmoji: '🍄',
+    accent: '#A66F52',
+    accentDark: '#825239',
+    accentSoft: '#F5E9E1',
+    tagline: 'Spiky friends need extra elbow room!',
+    winLine: 'Sharp logic, zero pokes!',
+    strikeTitle: 'Out of mushrooms!',
+    strikeLine: 'The hedgehogs curled into cozy balls. Forage fresh mushrooms to coax them out.',
+    unlock: { type: 'points', points: 85_000, label: '85,000 pts' },
+    critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
+      <!-- Spiky silhouette -->
+      <path d="M10 38 L7 29 L14 25 L13 17 L21 17 L25 10 L32 14 L39 10 L43 17 L51 17 L50 25 L57 29 L54 38 C53 47 44 52 32 52 C20 52 11 47 10 38 Z" fill="#7E563E"/>
+      <circle cx="17" cy="29" r="5" fill="#C9A281"/>
+      <circle cx="47" cy="29" r="5" fill="#C9A281"/>
+      <ellipse cx="32" cy="39" rx="18" ry="14" fill="#EBD3BC"/>
+      <g class="critter-eyes">
+        <circle cx="24" cy="35" r="2.8" fill="#2A1D15"/>
+        <circle cx="40" cy="35" r="2.8" fill="#2A1D15"/>
+        <circle cx="25" cy="34" r="1" fill="#FFF"/>
+        <circle cx="41" cy="34" r="1" fill="#FFF"/>
+      </g>
+      <ellipse cx="19" cy="40" rx="3" ry="1.8" fill="#F09E93" opacity="0.7"/>
+      <ellipse cx="45" cy="40" rx="3" ry="1.8" fill="#F09E93" opacity="0.7"/>
+      <circle cx="32" cy="41" r="3.4" fill="#3B271B"/>
+      <path d="M28.5 46 Q32 48.5 35.5 46" stroke="#3B271B" stroke-width="1.9" fill="none" stroke-linecap="round"/>
+    </svg>`,
+    treatSvg: `<svg viewBox="0 0 36 36" class="treat-svg" aria-hidden="true">
+      <rect x="14" y="18" width="8" height="12" rx="3.5" fill="#F5E6D3" stroke="#B89B7C" stroke-width="1.6"/>
+      <path d="M7 20 C7 10 12 7 18 7 C24 7 29 10 29 20 Z" fill="#DC5D4E" stroke="#A63A2E" stroke-width="1.8"/>
+      <circle cx="14" cy="13" r="2" fill="#FFF5E8"/>
+      <circle cx="22" cy="12" r="1.7" fill="#FFF5E8"/>
+      <circle cx="19" cy="16.5" r="1.5" fill="#FFF5E8"/>
+    </svg>`,
+  },
+  {
+    id: 'bunny',
+    name: 'Bunny Meadow',
+    critterSingular: 'bunny',
+    critterPlural: 'bunnies',
+    treatSingular: 'carrot',
+    treatPlural: 'carrots',
+    critterEmoji: '🐰',
+    treatEmoji: '🥕',
+    accent: '#E3849B',
+    accentDark: '#C25F78',
+    accentSoft: '#FCECF0',
+    tagline: 'Every bunny gets its own clover patch.',
+    winLine: 'Hop-tastic puzzle skills!',
+    strikeTitle: 'Out of carrots!',
+    strikeLine: 'The bunnies hopped into the clover. Grab a fresh bunch of carrots to try again.',
+    unlock: { type: 'points', points: 130_000, label: '130,000 pts' },
+    critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
+      <ellipse cx="22" cy="17" rx="6.5" ry="13" transform="rotate(-10 22 17)" fill="#F7EFE8" stroke="#D8C8BC" stroke-width="1.6"/>
+      <ellipse cx="42" cy="17" rx="6.5" ry="13" transform="rotate(10 42 17)" fill="#F7EFE8" stroke="#D8C8BC" stroke-width="1.6"/>
+      <ellipse cx="22" cy="18" rx="3.2" ry="8.5" transform="rotate(-10 22 18)" fill="#F5BAC6"/>
+      <ellipse cx="42" cy="18" rx="3.2" ry="8.5" transform="rotate(10 42 18)" fill="#F5BAC6"/>
+      <ellipse cx="32" cy="39" rx="20" ry="16.5" fill="#FFF9F4" stroke="#D8C8BC" stroke-width="1.6"/>
+      <g class="critter-eyes">
+        <circle cx="24" cy="36" r="2.9" fill="#2A1D15"/>
+        <circle cx="40" cy="36" r="2.9" fill="#2A1D15"/>
+        <circle cx="25" cy="35" r="1.1" fill="#FFF"/>
+        <circle cx="41" cy="35" r="1.1" fill="#FFF"/>
+      </g>
+      <ellipse cx="18.5" cy="41" rx="3.4" ry="2" fill="#F5A6B8" opacity="0.75"/>
+      <ellipse cx="45.5" cy="41" rx="3.4" ry="2" fill="#F5A6B8" opacity="0.75"/>
+      <polygon points="32,42 29,39 35,39" fill="#E8899F"/>
+      <path d="M27.5 44.5 Q30 47 32 44.5 Q34 47 36.5 44.5" stroke="#5A463B" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </svg>`,
+    treatSvg: `<svg viewBox="0 0 36 36" class="treat-svg" aria-hidden="true">
+      <path d="M23 11 L26 6 M25 13 L30 10 M21 10 L21 5" stroke="#5EA35B" stroke-width="2.2" stroke-linecap="round"/>
+      <path d="M24 12 C27 15 24 22 10 29 C8 30 7 29 8 27 C14 14 21 9 24 12 Z" fill="#F28C38" stroke="#C4651A" stroke-width="1.8"/>
+      <path d="M18 16 L21 19 M14 21 L16.5 23.5" stroke="#C4651A" stroke-width="1.4" stroke-linecap="round"/>
+    </svg>`,
+  },
+  {
     id: 'owl',
     name: 'Owl Perch',
     critterSingular: 'owl',
@@ -224,7 +317,12 @@ export const THEMES: CritterTheme[] = [
     winLine: 'Hoot-worthy brilliance!',
     strikeTitle: 'Out of acorns!',
     strikeLine: 'The owls fluttered up to the rafters. Gather fresh acorns to call them back.',
-    unlock: { type: 'points', points: 18000, label: '18,000 lifetime pts' },
+    unlock: {
+      type: 'points_or_clean',
+      points: 200_000,
+      cleanSolves: 15,
+      label: '15 Clean Solves or 200k pts',
+    },
     critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
       <polygon points="15,15 24,22 14,27" fill="#7D5E4A"/>
       <polygon points="49,15 40,22 50,27" fill="#7D5E4A"/>
@@ -248,6 +346,56 @@ export const THEMES: CritterTheme[] = [
     </svg>`,
   },
   {
+    id: 'redpanda',
+    name: 'Red Panda Grove',
+    critterSingular: 'red panda',
+    critterPlural: 'red pandas',
+    treatSingular: 'bamboo',
+    treatPlural: 'bamboo shoots',
+    critterEmoji: '🐼',
+    treatEmoji: '🎋',
+    accent: '#C95A3A',
+    accentDark: '#A14025',
+    accentSoft: '#FBE8E2',
+    tagline: 'Fluffy tails need wide bamboo lanes.',
+    winLine: 'Bamboozled that puzzle cleanly!',
+    strikeTitle: 'Out of bamboo!',
+    strikeLine: 'The red pandas climbed the canopy for a nap. Bring fresh bamboo to wake them up.',
+    unlock: {
+      type: 'points_or_level',
+      points: 300_000,
+      campaignLevel: 25,
+      label: 'Level 25 or 300k pts',
+    },
+    critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
+      <circle cx="15" cy="19" r="8" fill="#FFF8F0" stroke="#C95A3A" stroke-width="2.5"/>
+      <circle cx="49" cy="19" r="8" fill="#FFF8F0" stroke="#C95A3A" stroke-width="2.5"/>
+      <ellipse cx="32" cy="36" rx="22" ry="18" fill="#CF5B38"/>
+      <!-- White eyebrows & cheeks -->
+      <ellipse cx="23" cy="27" rx="4.5" ry="2.6" fill="#FFF8F0"/>
+      <ellipse cx="41" cy="27" rx="4.5" ry="2.6" fill="#FFF8F0"/>
+      <ellipse cx="18" cy="40" rx="6.5" ry="5" fill="#FFF8F0"/>
+      <ellipse cx="46" cy="40" rx="6.5" ry="5" fill="#FFF8F0"/>
+      <ellipse cx="32" cy="42" rx="9" ry="7.5" fill="#FFF8F0"/>
+      <!-- Tear stripes -->
+      <path d="M23 36 L21 44 M41 36 L43 44" stroke="#6E2A17" stroke-width="3.2" stroke-linecap="round"/>
+      <g class="critter-eyes">
+        <circle cx="24" cy="33" r="2.8" fill="#2A1D15"/>
+        <circle cx="40" cy="33" r="2.8" fill="#2A1D15"/>
+        <circle cx="25" cy="32" r="1" fill="#FFF"/>
+        <circle cx="41" cy="32" r="1" fill="#FFF"/>
+      </g>
+      <ellipse cx="32" cy="39.5" rx="3.8" ry="2.6" fill="#2A1D15"/>
+      <path d="M28.5 44.5 Q32 47 35.5 44.5" stroke="#2A1D15" stroke-width="1.8" fill="none" stroke-linecap="round"/>
+    </svg>`,
+    treatSvg: `<svg viewBox="0 0 36 36" class="treat-svg" aria-hidden="true">
+      <rect x="14.5" y="7" width="7" height="23" rx="3" fill="#78B86A" stroke="#4D8542" stroke-width="1.8"/>
+      <path d="M14.5 15 L21.5 15 M14.5 22 L21.5 22" stroke="#4D8542" stroke-width="1.8"/>
+      <path d="M21.5 12 C27 9 30 11 28 15 C25 16 22.5 14.5 21.5 12 Z" fill="#63A857" stroke="#4D8542" stroke-width="1.3"/>
+      <path d="M14.5 18 C9 16 6 18 8 22 C11 22.5 13.5 20.5 14.5 18 Z" fill="#63A857" stroke="#4D8542" stroke-width="1.3"/>
+    </svg>`,
+  },
+  {
     id: 'bee',
     name: 'Honey Meadow',
     critterSingular: 'bee',
@@ -263,12 +411,15 @@ export const THEMES: CritterTheme[] = [
     winLine: 'Sweet as clover honey!',
     strikeTitle: 'Out of honey pots!',
     strikeLine: 'The bees buzzed off to the hive. Bring fresh honey pots for another round.',
-    unlock: { type: 'points', points: 30000, label: '30,000 lifetime pts' },
+    unlock: {
+      type: 'points_or_clean',
+      points: 450_000,
+      cleanSolves: 35,
+      label: '35 Clean Solves or 450k pts',
+    },
     critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
-      <!-- Wings -->
       <ellipse cx="21" cy="20" rx="9" ry="6" transform="rotate(-25 21 20)" fill="#E6F5FA" stroke="#A6CFD9" stroke-width="1.6"/>
       <ellipse cx="43" cy="20" rx="9" ry="6" transform="rotate(25 43 20)" fill="#E6F5FA" stroke="#A6CFD9" stroke-width="1.6"/>
-      <!-- Chubby body -->
       <ellipse cx="32" cy="36" rx="20" ry="17" fill="#F5C443"/>
       <path d="M15 30 Q32 34 49 30 M13 38 Q32 42 51 38 M17 46 Q32 49 47 46" stroke="#3B2B1B" stroke-width="3.8" fill="none" stroke-linecap="round"/>
       <ellipse cx="32" cy="29" rx="14" ry="10" fill="#F5C443"/>
@@ -290,6 +441,141 @@ export const THEMES: CritterTheme[] = [
     </svg>`,
   },
   {
+    id: 'shiba',
+    name: 'Shiba Hearth',
+    critterSingular: 'shiba',
+    critterPlural: 'shibas',
+    treatSingular: 'rice ball',
+    treatPlural: 'rice balls',
+    critterEmoji: '🐕',
+    treatEmoji: '🍙',
+    accent: '#D88D48',
+    accentDark: '#B36C2B',
+    accentSoft: '#FDF0E2',
+    tagline: 'Much logic. Very space. Wow.',
+    winLine: 'Goodest pupper deduction!',
+    strikeTitle: 'Out of rice balls!',
+    strikeLine: 'The shibas refused to walk another step. Pack fresh rice balls to restart!',
+    unlock: {
+      type: 'points_or_level',
+      points: 650_000,
+      campaignLevel: 40,
+      label: 'Level 40 or 650k pts',
+    },
+    critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
+      <polygon points="13,13 25,22 14,32" fill="#E09A52"/>
+      <polygon points="51,13 39,22 50,32" fill="#E09A52"/>
+      <polygon points="16,17 22.5,22.5 16.5,28" fill="#F9E1C7"/>
+      <polygon points="48,17 41.5,22.5 47.5,28" fill="#F9E1C7"/>
+      <ellipse cx="32" cy="36" rx="22" ry="18.5" fill="#E5A25C"/>
+      <path d="M13 39 C18 33 25 36 32 34 C39 36 46 33 51 39 C48 49 41 54 32 54 C23 54 16 49 13 39 Z" fill="#FFF7EB"/>
+      <circle cx="24" cy="27" r="2.6" fill="#FFF7EB"/>
+      <circle cx="40" cy="27" r="2.6" fill="#FFF7EB"/>
+      <g class="critter-eyes">
+        <circle cx="23.5" cy="34" r="2.8" fill="#2A1D15"/>
+        <circle cx="40.5" cy="34" r="2.8" fill="#2A1D15"/>
+        <circle cx="24.5" cy="33" r="1" fill="#FFF"/>
+        <circle cx="41.5" cy="33" r="1" fill="#FFF"/>
+      </g>
+      <ellipse cx="18" cy="39" rx="3.4" ry="2" fill="#F29E96" opacity="0.65"/>
+      <ellipse cx="46" cy="39" rx="3.4" ry="2" fill="#F29E96" opacity="0.65"/>
+      <ellipse cx="32" cy="40" rx="3.8" ry="2.8" fill="#2A1D15"/>
+      <path d="M27.5 44.5 Q30 47.5 32 44.5 Q34 47.5 36.5 44.5" stroke="#2A1D15" stroke-width="1.9" fill="none" stroke-linecap="round"/>
+    </svg>`,
+    treatSvg: `<svg viewBox="0 0 36 36" class="treat-svg" aria-hidden="true">
+      <path d="M18 7 C23 7 29 20 29 25 C29 28.5 25 30 18 30 C11 30 7 28.5 7 25 C7 20 13 7 18 7 Z" fill="#FFFDF8" stroke="#C9BCAE" stroke-width="1.8"/>
+      <path d="M12.5 22 L23.5 22 L24.5 29.5 L11.5 29.5 Z" fill="#323836" rx="2"/>
+    </svg>`,
+  },
+  {
+    id: 'axolotl',
+    name: 'Axolotl Lagoon',
+    critterSingular: 'axolotl',
+    critterPlural: 'axolotls',
+    treatSingular: 'pearl',
+    treatPlural: 'pearls',
+    critterEmoji: '🫧',
+    treatEmoji: '🫧',
+    accent: '#E579A2',
+    accentDark: '#C25680',
+    accentSoft: '#FDE8F1',
+    tagline: 'Smile wide, swim solo.',
+    winLine: 'Axo-lotl brainpower right there!',
+    strikeTitle: 'Out of pearls!',
+    strikeLine: 'The axolotls drifted behind the sea-grass. Drop fresh pearls to try again.',
+    unlock: {
+      type: 'points_or_clean',
+      points: 900_000,
+      cleanSolves: 60,
+      label: '60 Clean Solves or 900k pts',
+    },
+    critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
+      <!-- Frilly gills -->
+      <path d="M15 26 L6 19 M13 33 L4 32 M15 40 L7 45" stroke="#E56F9B" stroke-width="5" stroke-linecap="round"/>
+      <path d="M49 26 L58 19 M51 33 L60 32 M49 40 L57 45" stroke="#E56F9B" stroke-width="5" stroke-linecap="round"/>
+      <ellipse cx="32" cy="36" rx="20" ry="16.5" fill="#F9C5D7"/>
+      <g class="critter-eyes">
+        <circle cx="23.5" cy="33" r="3" fill="#2A1D24"/>
+        <circle cx="40.5" cy="33" r="3" fill="#2A1D24"/>
+        <circle cx="24.5" cy="32" r="1.1" fill="#FFF"/>
+        <circle cx="41.5" cy="32" r="1.1" fill="#FFF"/>
+      </g>
+      <ellipse cx="19" cy="38.5" rx="3.4" ry="2" fill="#E87AA4" opacity="0.55"/>
+      <ellipse cx="45" cy="38.5" rx="3.4" ry="2" fill="#E87AA4" opacity="0.55"/>
+      <path d="M24 41 Q32 46.5 40 41" stroke="#8C3E5D" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+    </svg>`,
+    treatSvg: `<svg viewBox="0 0 36 36" class="treat-svg" aria-hidden="true">
+      <circle cx="18" cy="18" r="11" fill="#EBF6FA" stroke="#8CB8C9" stroke-width="1.8"/>
+      <circle cx="14.5" cy="14" r="3.4" fill="#FFFFFF" opacity="0.9"/>
+      <circle cx="22.5" cy="22.5" r="2" fill="#F6C8DC" opacity="0.65"/>
+    </svg>`,
+  },
+  {
+    id: 'koala',
+    name: 'Koala Canopy',
+    critterSingular: 'koala',
+    critterPlural: 'koalas',
+    treatSingular: 'leaf',
+    treatPlural: 'leaves',
+    critterEmoji: '🐨',
+    treatEmoji: '🌿',
+    accent: '#688F82',
+    accentDark: '#4B6F63',
+    accentSoft: '#E5F1EC',
+    tagline: 'Sleepy koalas claim one branch each.',
+    winLine: 'Koala-ty puzzle mastery!',
+    strikeTitle: 'Out of leaves!',
+    strikeLine: 'The koalas dozed off in the treetops. Gather fresh eucalyptus leaves to restart.',
+    unlock: {
+      type: 'points_or_level',
+      points: 1_250_000,
+      campaignLevel: 60,
+      label: 'Level 60 or 1.25M pts',
+    },
+    critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
+      <circle cx="14" cy="26" r="11" fill="#8E969B"/>
+      <circle cx="50" cy="26" r="11" fill="#8E969B"/>
+      <circle cx="14" cy="26" r="6" fill="#E7E9EB"/>
+      <circle cx="50" cy="26" r="6" fill="#E7E9EB"/>
+      <ellipse cx="32" cy="37" rx="20" ry="18" fill="#9DA5AA"/>
+      <ellipse cx="32" cy="43" rx="11" ry="9" fill="#E9ECEE"/>
+      <g class="critter-eyes">
+        <circle cx="23" cy="33" r="2.9" fill="#23282B"/>
+        <circle cx="41" cy="33" r="2.9" fill="#23282B"/>
+        <circle cx="24" cy="32" r="1" fill="#FFF"/>
+        <circle cx="42" cy="32" r="1" fill="#FFF"/>
+      </g>
+      <ellipse cx="32" cy="38" rx="4.5" ry="6.2" fill="#3B4247"/>
+      <path d="M28.5 46.5 Q32 49 35.5 46.5" stroke="#3B4247" stroke-width="1.9" fill="none" stroke-linecap="round"/>
+    </svg>`,
+    treatSvg: `<svg viewBox="0 0 36 36" class="treat-svg" aria-hidden="true">
+      <path d="M18 30 L18 8" stroke="#4D7856" stroke-width="2" stroke-linecap="round"/>
+      <ellipse cx="12" cy="22" rx="5.5" ry="4" transform="rotate(-25 12 22)" fill="#7EB587" stroke="#4D7856" stroke-width="1.5"/>
+      <ellipse cx="24" cy="18" rx="5.5" ry="4" transform="rotate(25 24 18)" fill="#7EB587" stroke="#4D7856" stroke-width="1.5"/>
+      <ellipse cx="13" cy="13" rx="4.5" ry="3.3" transform="rotate(-20 13 13)" fill="#91C79A" stroke="#4D7856" stroke-width="1.5"/>
+    </svg>`,
+  },
+  {
     id: 'penguin',
     name: 'Penguin Drift',
     critterSingular: 'penguin',
@@ -307,9 +593,9 @@ export const THEMES: CritterTheme[] = [
     strikeLine: "The penguins have gone on strike. Feed them fresh fish and they'll reconsider.",
     unlock: {
       type: 'daily_streak_or_points',
-      dailyStreak: 3,
-      points: 45000,
-      label: '3-day Daily Streak or 45,000 pts',
+      dailyStreak: 7,
+      points: 1_600_000,
+      label: '7-day Daily Streak or 1.6M pts',
     },
     critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
       <ellipse cx="32" cy="35" rx="20" ry="21" fill="#324354"/>
@@ -351,9 +637,9 @@ export const THEMES: CritterTheme[] = [
     strikeLine: 'The cats knocked the board off the table. Roll out fresh yarn to try again.',
     unlock: {
       type: 'daily_streak_or_points',
-      dailyStreak: 7,
-      points: 65000,
-      label: '7-day Daily Streak or 65,000 pts',
+      dailyStreak: 14,
+      points: 2_200_000,
+      label: '14-day Daily Streak or 2.2M pts',
     },
     critterSvg: `<svg viewBox="0 0 64 64" class="critter-svg" aria-hidden="true">
       <polygon points="14,12 26,22 14,31" fill="#3B3A42"/>
@@ -379,22 +665,48 @@ export const THEMES: CritterTheme[] = [
   },
 ];
 
-export function getTheme(id: ThemeId): CritterTheme {
+export function getTheme(id: string): CritterTheme {
   return THEMES.find((t) => t.id === id) || THEMES[0];
 }
 
 export function isThemeUnlocked(
   theme: CritterTheme,
-  lifetimePoints: number,
-  bestDailyStreak: number
+  progress: ThemeUnlockProgress
 ): boolean {
   const rule = theme.unlock;
-  if (rule.type === 'free') return true;
-  if (rule.type === 'points') {
-    return lifetimePoints >= (rule.points ?? 0);
+  switch (rule.type) {
+    case 'free':
+      return true;
+    case 'points':
+      return progress.lifetimePoints >= (rule.points ?? 0);
+    case 'points_or_clean':
+      return (
+        progress.lifetimePoints >= (rule.points ?? Infinity) ||
+        progress.cleanSolves >= (rule.cleanSolves ?? Infinity)
+      );
+    case 'points_or_level':
+      return (
+        progress.lifetimePoints >= (rule.points ?? Infinity) ||
+        progress.campaignLevel >= (rule.campaignLevel ?? Infinity)
+      );
+    case 'daily_streak_or_points':
+      return (
+        progress.bestDailyStreak >= (rule.dailyStreak ?? Infinity) ||
+        progress.lifetimePoints >= (rule.points ?? Infinity)
+      );
   }
-  return (
-    bestDailyStreak >= (rule.dailyStreak ?? Infinity) ||
-    lifetimePoints >= (rule.points ?? Infinity)
-  );
+}
+
+/** Returns 0..1 progress fraction toward unlocking a locked theme */
+export function getThemeProgressRatio(
+  theme: CritterTheme,
+  progress: ThemeUnlockProgress
+): number {
+  const r = theme.unlock;
+  const ratios: number[] = [];
+  if (r.points) ratios.push(Math.min(1, progress.lifetimePoints / r.points));
+  if (r.cleanSolves) ratios.push(Math.min(1, progress.cleanSolves / r.cleanSolves));
+  if (r.campaignLevel) ratios.push(Math.min(1, progress.campaignLevel / r.campaignLevel));
+  if (r.dailyStreak) ratios.push(Math.min(1, progress.bestDailyStreak / r.dailyStreak));
+  return ratios.length ? Math.max(...ratios) : 1;
 }

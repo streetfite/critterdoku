@@ -869,11 +869,121 @@ button:active {
   border-radius: 14px;
   background: var(--surface);
   border: 1.5px solid var(--border);
+  width: 100%;
+  text-align: left;
+}
+
+.lb-row.tappable {
+  cursor: pointer;
 }
 
 .lb-row.is-player {
   background: var(--accent-soft);
   border-color: var(--accent);
+}
+
+.lb-name-col {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.lb-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-muted);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 10px;
+  font-weight: 900;
+  color: #2A6E40;
+  background: var(--green-soft);
+  border: 1px solid var(--green);
+  border-radius: 999px;
+  padding: 1px 6px;
+  text-transform: uppercase;
+}
+
+.seg-tabs {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 6px;
+  background: var(--surface-alt);
+  padding: 4px;
+  border-radius: 14px;
+  border: 1px solid var(--border);
+}
+
+.seg-btn {
+  padding: 8px 10px;
+  border-radius: 11px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink-muted);
+}
+
+.seg-btn.active {
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 2px 6px rgba(72, 48, 32, 0.08);
+}
+
+.cloud-key-box {
+  background: var(--bg);
+  border: 1.5px solid var(--accent);
+  border-radius: 12px;
+  padding: 10px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 15px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  text-align: center;
+  color: var(--accent-dark);
+  user-select: all;
+  -webkit-user-select: all;
+}
+
+.progress-track {
+  width: 100%;
+  height: 6px;
+  background: var(--surface-alt);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+}
+
+.inline-status {
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.inline-status.ok {
+  background: var(--green-soft);
+  color: #2A643B;
+}
+
+.inline-status.err {
+  background: #FDEAEA;
+  color: #A62B2B;
 }
 
 .lb-rank {

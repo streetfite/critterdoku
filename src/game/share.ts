@@ -1,7 +1,7 @@
 import { parseDateKey } from '../engine/prng';
 import { LEAGUES } from './leagues';
-import type { DailyRecord } from './storage';
-import { getTheme, type ThemeId } from './themes';
+import type { DailyRecord, SaveState } from './storage';
+import { THEMES, getTheme, type ThemeId } from './themes';
 
 const PATCH_SQUARES = ['🟧', '🟦', '🟨', '🟪', '🟩', '🩵', '🍑', '🩷', '🟫', '🫧'];
 
@@ -42,22 +42,32 @@ export function buildDailyShareText(params: {
     `${treatsStr} ${qualityLabel} · 💡 ${params.record.hintsUsed} hints · ⏱ ${formatDuration(params.record.timeSeconds)}`,
     `🔥 ${params.record.multiplier}× Multiplier · 📅 ${params.dailyStreak}-Day Streak`,
     `⭐ ${params.record.score.toLocaleString()} pts · ${league.badge} #${params.leagueRank} ${league.name}`,
+    `https://streetfite.github.io/critterdoku/`,
   ].join('\n');
 }
 
-export async function shareOrCopyText(text: string): Promise<'shared' | 'copied' | 'failed'> {
-  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-    try {
-      await navigator.share({ title: 'Critterdoku Daily', text });
-      return 'shared';
-    } catch {
-      // Fall through to clipboard if user canceled or share not allowed
-    }
-  }
+export function buildProgressShareText(save: SaveState): string {
+  const theme = getTheme(save.activeTheme);
+  const league = LEAGUES[save.leagueIndex] || LEAGUES[0];
+  const cleanRate =
+    save.totalSolved > 0 ? Math.round((save.cleanSolves / save.totalSolved) * 100) : 0;
+
+  return [
+    `${theme.critterEmoji} ${save.playerName} on Critterdoku!`,
+    `${league.badge} ${league.name} · Level ${save.campaignLevel}`,
+    `⭐ ${save.lifetimePoints.toLocaleString()} pts · ✅ ${save.totalSolved} solved (${cleanRate}% clean)`,
+    `📅 ${save.dailyStreak}d Daily Streak · 🔥 Best ${save.bestWinStreak} Win Streak`,
+    `🎨 ${save.unlockedThemes.length}/${THEMES.length} critters unlocked`,
+    `Join me on the live leaderboard: https://streetfite.github.io/critterdoku/`,
+  ].join('\n');
+}
+
+/** Direct clipboard copy (never opens iOS Share sheet — safe for Sync Codes & Cloud Keys!) */
+export async function copyTextOnly(text: string): Promise<boolean> {
   if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
-      return 'copied';
+      return true;
     } catch {
       // Fallback below
     }
@@ -65,14 +75,35 @@ export async function shareOrCopyText(text: string): Promise<'shared' | 'copied'
   try {
     const ta = document.createElement('textarea');
     ta.value = text;
+    ta.setAttribute('readonly', '');
     ta.style.position = 'fixed';
-    ta.style.opacity = '0';
+    ta.style.top = '0';
+    ta.style.left = '0';
+    ta.style.opacity = '0.01';
+    ta.style.userSelect = 'text';
     document.body.appendChild(ta);
+    ta.focus();
     ta.select();
-    document.execCommand('copy');
+    ta.setSelectionRange(0, text.length);
+    const ok = document.execCommand('copy');
     document.body.removeChild(ta);
-    return 'copied';
+    return ok;
   } catch {
-    return 'failed';
+    return false;
   }
+}
+
+export async function shareOrCopyText(
+  text: string,
+  title = 'Critterdoku'
+): Promise<'shared' | 'copied' | 'failed'> {
+  if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    try {
+      await navigator.share({ title, text });
+      return 'shared';
+    } catch {
+      // Fall through to clipboard
+    }
+  }
+  return (await copyTextOnly(text)) ? 'copied' : 'failed';
 }

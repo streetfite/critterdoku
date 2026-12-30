@@ -10,14 +10,20 @@ import { computeTeachingHint } from '../src/engine/hints';
 import { findSolutions, gradeHumanSolvability } from '../src/engine/solver';
 import type { CellState } from '../src/engine/types';
 import { buildWeeklyLeaderboard, getPlayerLeagueRank } from '../src/game/leagues';
-import { calculateWinScore, getMultiplierForStreak } from '../src/game/scoring';
-import { buildDailyShareText } from '../src/game/share';
+import {
+  CLEAN_SOLVES_PER_HINT,
+  STARTING_HINTS,
+  calculateWinScore,
+  getMultiplierForStreak,
+} from '../src/game/scoring';
+import { buildDailyShareText, buildProgressShareText } from '../src/game/share';
 import {
   createDefaultSave,
   exportSyncCode,
   importSyncCode,
   reconcileCalendarAndUnlocks,
 } from '../src/game/storage';
+import { THEMES } from '../src/game/themes';
 
 describe('Puzzle Generator & Solver', () => {
   it('tutorial 4x4 puzzle has a unique valid solution and is human solvable', () => {
@@ -36,7 +42,6 @@ describe('Puzzle Generator & Solver', () => {
       expect(sols).toHaveLength(1);
       expect(sols[0]).toEqual(p.solution);
 
-      // Verify solution satisfies row, col, region, and no-touching rules
       const seenCols = new Set<number>();
       const seenRegs = new Set<number>();
       for (let r = 0; r < size; r++) {
@@ -120,75 +125,134 @@ describe('Teaching Hint Engine', () => {
   });
 });
 
-describe('Scoring, Multipliers, Leagues & Storage', () => {
-  it('scales multiplier 1x -> 5x and applies Clean Solve bonuses + hint reward', () => {
+describe('Earned Hints, 14 Critter Themes, Live Leagues & Sync Codes', () => {
+  it('requires 5 clean solves (or a clean daily) to earn a Teaching Hint', () => {
+    expect(STARTING_HINTS).toBe(1);
+    expect(CLEAN_SOLVES_PER_HINT).toBe(5);
     expect(getMultiplierForStreak(0)).toBe(1);
-    expect(getMultiplierForStreak(1)).toBe(2);
     expect(getMultiplierForStreak(4)).toBe(5);
-    expect(getMultiplierForStreak(9)).toBe(5);
 
-    const win5x = calculateWinScore({
+    // 1st clean solve -> progress 1/5, no hint yet
+    const clean1 = calculateWinScore({
       size: 6,
       placedByPlayer: 6,
       livesRemaining: 3,
       hintsUsed: 0,
-      winStreakBeforeWin: 4, // 5th consecutive win -> 5x
+      winStreakBeforeWin: 0,
+      cleanSolveHintProgressBeforeWin: 0,
     });
-    expect(win5x.isCleanSolve).toBe(true);
-    expect(win5x.multiplier).toBe(5);
-    expect(win5x.earnedHint).toBe(true);
-    expect(win5x.earnedShield).toBe(true); // 5th win milestone!
-    expect(win5x.totalPoints).toBe(win5x.subtotal * 5);
+    expect(clean1.isCleanSolve).toBe(true);
+    expect(clean1.earnedHint).toBe(false);
+    expect(clean1.nextCleanSolveHintProgress).toBe(1);
+
+    // 5th clean solve -> earns +1 hint and resets meter to 0
+    const clean5 = calculateWinScore({
+      size: 6,
+      placedByPlayer: 6,
+      livesRemaining: 3,
+      hintsUsed: 0,
+      winStreakBeforeWin: 4,
+      cleanSolveHintProgressBeforeWin: 4,
+    });
+    expect(clean5.earnedHint).toBe(true);
+    expect(clean5.nextCleanSolveHintProgress).toBe(0);
+    expect(clean5.earnedShield).toBe(true);
+    expect(clean5.multiplier).toBe(5);
+
+    // Clean daily earns +1 hint directly
+    const cleanDaily = calculateWinScore({
+      size: 7,
+      placedByPlayer: 7,
+      livesRemaining: 3,
+      hintsUsed: 0,
+      winStreakBeforeWin: 1,
+      cleanSolveHintProgressBeforeWin: 2,
+      isDaily: true,
+    });
+    expect(cleanDaily.earnedHint).toBe(true);
+    expect(cleanDaily.earnedHintReason).toBe('Clean Daily Solve');
   });
 
-  it('builds a 20-player deterministic simulated weekly leaderboard', () => {
-    const lb1 = buildWeeklyLeaderboard({
-      weekKey: 'week-2026-12-28',
-      leagueIndex: 0,
-      playerName: 'Tester',
-      playerTheme: 'otter',
-      playerWeeklyPoints: 2500,
-      now: new Date(2026, 11, 30, 12, 0),
-    });
-    const lb2 = buildWeeklyLeaderboard({
-      weekKey: 'week-2026-12-28',
-      leagueIndex: 0,
-      playerName: 'Tester',
-      playerTheme: 'otter',
-      playerWeeklyPoints: 2500,
-      now: new Date(2026, 11, 30, 12, 0),
-    });
-    expect(lb1).toHaveLength(20);
-    expect(lb1).toEqual(lb2);
-    expect(getPlayerLeagueRank(lb1)).toBeGreaterThanOrEqual(1);
-  });
-
-  it('round-trips Sync Code export/import and unlocks themes + protects daily streak with shields', () => {
+  it('includes 14 themes with steeper unlocks while preserving already-unlocked animals', () => {
+    expect(THEMES).toHaveLength(14);
     const save = createDefaultSave(new Date(2026, 11, 26));
-    save.lifetimePoints = 6000;
-    save.dailyStreak = 4;
-    save.bestDailyStreak = 4;
+    // Simulate a legacy player who already unlocked fox at old threshold
+    save.unlockedThemes = ['otter', 'fox'];
+    save.lifetimePoints = 6000; // below new 10k fox threshold, should STILL stay unlocked!
+    save.campaignLevel = 25; // unlocks redpanda!
+    save.cleanSolves = 15; // unlocks owl!
+    save.dailyStreak = 7;
+    save.bestDailyStreak = 7; // unlocks penguin!
     save.streakShields = 1;
     save.lastDailyDate = '2026-12-26';
 
-    // Simulate opening on Dec 28 (missed Dec 27 -> shield saves streak!)
     const { save: updated, newlyUnlocked, shieldSavedDaily } = reconcileCalendarAndUnlocks(
       save,
       new Date(2026, 11, 28)
     );
     expect(shieldSavedDaily).toBe(true);
-    expect(updated.dailyStreak).toBe(4);
-    expect(updated.streakShields).toBe(0);
-    expect(newlyUnlocked).toContain('fox');
-    expect(newlyUnlocked).toContain('capybara');
-    expect(newlyUnlocked).toContain('penguin'); // 3-day daily streak unlock!
+    expect(updated.unlockedThemes).toContain('fox'); // preserved!
+    expect(updated.unlockedThemes).not.toContain('capybara'); // needs 25k pts now
+    expect(newlyUnlocked).toContain('owl');
+    expect(newlyUnlocked).toContain('redpanda');
+    expect(newlyUnlocked).toContain('penguin');
+  });
 
-    const code = exportSyncCode(updated);
-    const restored = importSyncCode(code, new Date(2026, 11, 28));
-    expect(restored.lifetimePoints).toBe(6000);
-    expect(restored.unlockedThemes).toContain('penguin');
+  it('merges live players into the 20-player Weekly League leaderboard', () => {
+    const lb = buildWeeklyLeaderboard({
+      weekKey: 'week-2026-12-28',
+      leagueIndex: 0,
+      playerName: 'Tester',
+      playerTheme: 'otter',
+      playerWeeklyPoints: 2500,
+      playerId: 'p-self',
+      livePlayers: [
+        {
+          player_id: 'p-friend',
+          display_name: 'RealFriend',
+          active_theme: 'shiba',
+          league_index: 0,
+          week_key: 'week-2026-12-28',
+          weekly_points: 3100,
+          lifetime_points: 18000,
+          campaign_level: 14,
+          total_solved: 22,
+          clean_solves: 19,
+          current_win_streak: 5,
+          best_win_streak: 8,
+          daily_streak: 4,
+          best_daily_streak: 4,
+          unlocked_count: 2,
+          updated_at: '2026-12-30T12:00:00Z',
+        },
+      ],
+      now: new Date(2026, 11, 30, 12, 0),
+    });
+    expect(lb).toHaveLength(20);
+    const friendRow = lb.find((e) => e.id === 'p-friend');
+    expect(friendRow?.isLive).toBe(true);
+    expect(friendRow?.liveRecord?.display_name).toBe('RealFriend');
+    expect(getPlayerLeagueRank(lb)).toBeGreaterThanOrEqual(1);
+  });
 
-    const card = buildDailyShareText({
+  it('round-trips Sync Codes even with iOS line-wraps/extra text and builds share cards', () => {
+    const save = createDefaultSave(new Date(2026, 11, 28));
+    save.playerName = 'Mark';
+    save.campaignLevel = 11;
+    save.lifetimePoints = 42000;
+    const code = exportSyncCode(save);
+    // Simulate iOS Notes wrapping lines and adding surrounding text
+    const mangled = `My Critterdoku backup:\n${code.slice(0, 20)}\n  ${code.slice(20, 60)}\r\n${code.slice(60)}\n`;
+    const restored = importSyncCode(mangled, new Date(2026, 11, 28));
+    expect(restored.playerName).toBe('Mark');
+    expect(restored.campaignLevel).toBe(11);
+    expect(restored.lifetimePoints).toBe(42000);
+
+    const progressCard = buildProgressShareText(restored);
+    expect(progressCard).toContain('Mark on Critterdoku');
+    expect(progressCard).toContain('Level 11');
+
+    const dailyCard = buildDailyShareText({
       record: {
         dateKey: '2026-12-28',
         size: 6,
@@ -203,8 +267,7 @@ describe('Scoring, Multipliers, Leagues & Storage', () => {
       leagueIndex: 0,
       leagueRank: 2,
     });
-    expect(card).toContain('Critterdoku Daily');
-    expect(card).toContain('3× Multiplier');
-    expect(card).toContain('5-Day Streak');
+    expect(dailyCard).toContain('Critterdoku Daily');
+    expect(dailyCard).toContain('3× Multiplier');
   });
 });

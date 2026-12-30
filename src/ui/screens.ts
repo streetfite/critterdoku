@@ -10,12 +10,19 @@ import { formatDateKey, parseDateKey } from '../engine/prng';
 import type { CellState, DifficultyId, GameMode, Puzzle, TeachingHint } from '../engine/types';
 import { DIFFICULTIES } from '../engine/types';
 import {
+  fetchLiveLeaderboard,
+  pullCloudSave,
+  pushCloudSave,
+  type LivePlayerRecord,
+} from '../game/cloud';
+import {
   LEAGUES,
   buildWeeklyLeaderboard,
   getDaysLeftInWeek,
   getPlayerLeagueRank,
 } from '../game/leagues';
 import {
+  CLEAN_SOLVES_PER_HINT,
   MAX_HINTS,
   MAX_SHIELDS,
   calculateWinScore,
@@ -23,21 +30,35 @@ import {
   getSizeScoreConfig,
   type ScoreBreakdown,
 } from '../game/scoring';
-import { buildDailyShareText, formatDuration, shareOrCopyText } from '../game/share';
+import {
+  buildDailyShareText,
+  buildProgressShareText,
+  copyTextOnly,
+  formatDuration,
+  shareOrCopyText,
+} from '../game/share';
 import { sound } from '../game/sound';
 import {
   exportSyncCode,
+  hydrateSave,
   importSyncCode,
   reconcileCalendarAndUnlocks,
   saveState,
   type DailyRecord,
   type SaveState,
 } from '../game/storage';
-import { THEMES, getTheme, type ThemeId } from '../game/themes';
+import {
+  THEMES,
+  getTheme,
+  getThemeProgressRatio,
+  type ThemeId,
+} from '../game/themes';
 import { BoardView } from './board';
 import { launchConfetti } from './confetti';
 
 type TabId = 'play' | 'daily' | 'leagues' | 'themes';
+type RankView = 'live' | 'league';
+type LiveRange = 'weekly' | 'alltime';
 
 interface ActiveSession {
   mode: GameMode;
@@ -68,6 +89,13 @@ export class CritterdokuApp {
   private root: HTMLElement;
   private save: SaveState;
   private tab: TabId = 'play';
+  private rankView: RankView = 'live';
+  private liveRange: LiveRange = 'weekly';
+  private livePlayersWeekly: LivePlayerRecord[] | null = null;
+  private livePlayersAllTime: LivePlayerRecord[] | null = null;
+  private loadingLeaderboard = false;
+  private cloudSyncStatus: 'idle' | 'syncing' | 'synced' | 'offline' = 'idle';
+
   private session: ActiveSession | null = null;
   private boardView: BoardView | null = null;
   private calendarMonth: Date;
@@ -82,7 +110,11 @@ export class CritterdokuApp {
     sound.enabled = this.save.settings.soundEnabled;
     this.applyThemeVars();
 
-    // Offer guided tutorial on very first visit
+    // Background sync existing progress on launch
+    if (this.save.totalSolved > 0 || this.save.playerId) {
+      void this.syncToCloud(true);
+    }
+
     if (!this.save.tutorialDone && this.save.totalSolved === 0) {
       this.startTutorial();
     } else {
@@ -100,6 +132,43 @@ export class CritterdokuApp {
 
   private persist(): void {
     saveState(this.save);
+  }
+
+  private async syncToCloud(silent = false): Promise<boolean> {
+    this.cloudSyncStatus = 'syncing';
+    const res = await pushCloudSave(this.save);
+    if (res.ok) {
+      if (res.playerId && this.save.playerId !== res.playerId) {
+        this.save.playerId = res.playerId;
+        this.persist();
+      }
+      this.cloudSyncStatus = 'synced';
+      if (!silent) this.showToast('☁️ Progress synced to cloud!');
+      return true;
+    }
+    this.cloudSyncStatus = 'offline';
+    if (!silent) this.showToast(res.error || 'Could not reach cloud server.');
+    return false;
+  }
+
+  private async refreshLiveLeaderboard(force = false): Promise<void> {
+    if (this.loadingLeaderboard) return;
+    if (!force && this.livePlayersWeekly !== null && this.livePlayersAllTime !== null) return;
+
+    this.loadingLeaderboard = true;
+    if (!this.session && this.tab === 'leagues') this.render();
+
+    const [weekly, alltime] = await Promise.all([
+      fetchLiveLeaderboard('weekly', this.save.weekKey, 50),
+      fetchLiveLeaderboard('alltime', this.save.weekKey, 50),
+    ]);
+    this.livePlayersWeekly = weekly ?? [];
+    this.livePlayersAllTime = alltime ?? [];
+    this.loadingLeaderboard = false;
+
+    if (!this.session && this.tab === 'leagues') {
+      this.render();
+    }
   }
 
   private showToast(message: string): void {
@@ -243,7 +312,6 @@ export class CritterdokuApp {
       this.updateTutorialCoach();
     }
 
-    // Clear hint highlight if the player acted on it
     if (this.session.activeHint) {
       this.session.activeHint = null;
       this.boardView?.setHint(null);
@@ -280,7 +348,6 @@ export class CritterdokuApp {
         this.handleWin();
       }
     } else {
-      // Mistake!
       this.session.lives = Math.max(0, this.session.lives - 1);
       sound.mistake();
       this.boardView?.renderCell(r, c, 'mistake');
@@ -296,7 +363,10 @@ export class CritterdokuApp {
     if (!this.session || this.session.status !== 'playing') return;
     const isTutorial = this.session.mode === 'tutorial';
     if (!isTutorial && this.save.hints <= 0) {
-      this.showToast('Earn hints by completing clean solves (no mistakes & no hints)!');
+      const need = CLEAN_SOLVES_PER_HINT - this.save.cleanSolveHintProgress;
+      this.showToast(
+        `No hints left! Complete ${need} more Clean Solve${need === 1 ? '' : 's'} (or a Clean Daily) to earn one.`
+      );
       return;
     }
 
@@ -366,7 +436,6 @@ export class CritterdokuApp {
     const isTodayDaily =
       this.session.mode === 'daily' && !this.session.isArchiveDaily && Boolean(this.session.dailyDateKey);
 
-    // Compute updated daily streak before scoring so 5-day shield milestones trigger accurately
     let newDailyStreak = this.save.dailyStreak;
     if (isTodayDaily && this.session.dailyDateKey) {
       const todayKey = this.session.dailyDateKey;
@@ -384,20 +453,21 @@ export class CritterdokuApp {
       livesRemaining: this.session.lives,
       hintsUsed: this.session.hintsUsed,
       winStreakBeforeWin: this.save.currentWinStreak,
+      cleanSolveHintProgressBeforeWin: this.save.cleanSolveHintProgress,
       dailyStreakAfterWin: newDailyStreak,
       isDaily: isTodayDaily,
     });
 
-    // Apply stats & rewards
     this.save.totalSolved += 1;
     if (breakdown.isCleanSolve) this.save.cleanSolves += 1;
     this.save.currentWinStreak += 1;
     this.save.bestWinStreak = Math.max(this.save.bestWinStreak, this.save.currentWinStreak);
     this.save.lifetimePoints += breakdown.totalPoints;
     this.save.weeklyPoints += breakdown.totalPoints;
+    this.save.cleanSolveHintProgress = breakdown.nextCleanSolveHintProgress;
 
-    if (breakdown.earnedHint) {
-      this.save.hints = Math.min(MAX_HINTS, this.save.hints + 1);
+    if (breakdown.earnedHint && this.save.hints < MAX_HINTS) {
+      this.save.hints += 1;
     }
     if (breakdown.earnedShield) {
       this.save.streakShields = Math.min(MAX_SHIELDS, this.save.streakShields + 1);
@@ -422,6 +492,14 @@ export class CritterdokuApp {
 
     const { newlyUnlocked } = reconcileCalendarAndUnlocks(this.save);
     this.persist();
+
+    // Sync updated score & progress to live Supabase leaderboard in the background
+    void this.syncToCloud(true).then((ok) => {
+      if (ok) {
+        this.livePlayersWeekly = null;
+        this.livePlayersAllTime = null;
+      }
+    });
 
     this.openWinModal(breakdown, timeSeconds, dailyRecord, newlyUnlocked);
   }
@@ -450,6 +528,7 @@ export class CritterdokuApp {
         this.save.currentWinStreak = 0;
       }
       this.persist();
+      void this.syncToCloud(true);
     }
 
     const useStarter =
@@ -482,6 +561,8 @@ export class CritterdokuApp {
       playerName: this.save.playerName,
       playerTheme: this.save.activeTheme,
       playerWeeklyPoints: this.save.weeklyPoints,
+      playerId: this.save.playerId,
+      livePlayers: this.livePlayersWeekly ?? undefined,
     });
     const leagueRank = getPlayerLeagueRank(lb);
 
@@ -496,7 +577,10 @@ export class CritterdokuApp {
       : null;
 
     const rewards: string[] = [];
-    if (b.earnedHint) rewards.push('💡 +1 Hint earned');
+    if (b.earnedHint) rewards.push(`💡 +1 Hint (${b.earnedHintReason || 'Earned'})`);
+    else if (b.isCleanSolve) {
+      rewards.push(`💡 Hint progress: ${b.nextCleanSolveHintProgress}/${CLEAN_SOLVES_PER_HINT}`);
+    }
     if (b.earnedShield) rewards.push('🛡️ +1 Streak Shield earned');
     for (const tid of newlyUnlocked) {
       const ut = getTheme(tid);
@@ -598,9 +682,9 @@ export class CritterdokuApp {
             <p class="modal-sub">Every puzzle is 100% solvable with pure logic — no guessing needed.</p>
           </div>
           <div class="score-table">
-            <div class="score-row"><span>Clean solves</span><span>Earn 💡 Hints + Bonus pts</span></div>
+            <div class="score-row"><span>Earn Hints</span><span>Every ${CLEAN_SOLVES_PER_HINT} Clean Solves or Clean Daily</span></div>
             <div class="score-row"><span>Win streaks</span><span>Build up to 🔥 5× Multiplier</span></div>
-            <div class="score-row"><span>Points & streaks</span><span>Unlock 8 cozy critter themes</span></div>
+            <div class="score-row"><span>14 Critters</span><span>Unlock via points, levels & streaks</span></div>
           </div>
           <button class="btn-primary" data-action="start-campaign">Play Level ${this.save.campaignLevel}</button>
           <button class="btn-secondary" data-action="go-home">Go to Home</button>
@@ -617,6 +701,8 @@ export class CritterdokuApp {
       playerName: this.save.playerName,
       playerTheme: this.save.activeTheme,
       playerWeeklyPoints: this.save.weeklyPoints,
+      playerId: this.save.playerId,
+      livePlayers: this.livePlayersWeekly ?? undefined,
     });
     const shareText = buildDailyShareText({
       record,
@@ -641,6 +727,45 @@ export class CritterdokuApp {
     this.renderModal();
   }
 
+  private openPlayerCardModal(player: LivePlayerRecord): void {
+    const theme = getTheme(player.active_theme);
+    const league = LEAGUES[player.league_index] || LEAGUES[0];
+    const cleanRate =
+      player.total_solved > 0
+        ? Math.round((player.clean_solves / player.total_solved) * 100)
+        : 0;
+    const isMe = Boolean(this.save.playerId && player.player_id === this.save.playerId);
+
+    this.modalHtml = `
+      <div class="modal-backdrop" data-action="close-modal-bg">
+        <div class="modal-card">
+          <div class="modal-hero">
+            <div class="modal-mascot">${theme.critterSvg}</div>
+            <h2 class="modal-title">${escapeHtml(player.display_name)}${isMe ? ' (You)' : ''}</h2>
+            <div class="home-stats-strip">
+              <span class="pill gold">${league.badge} ${league.name}</span>
+              <span class="pill accent">${theme.critterEmoji} ${theme.name}</span>
+            </div>
+          </div>
+
+          <div class="score-table">
+            <div class="score-row"><span>Campaign Level</span><strong>Level ${player.campaign_level}</strong></div>
+            <div class="score-row"><span>Weekly Points</span><strong>${player.weekly_points.toLocaleString()}</strong></div>
+            <div class="score-row"><span>Lifetime Points</span><strong>${player.lifetime_points.toLocaleString()}</strong></div>
+            <div class="score-row"><span>Puzzles Solved</span><strong>${player.total_solved} (${cleanRate}% clean)</strong></div>
+            <div class="score-row"><span>Daily Streak (Best)</span><strong>📅 ${player.daily_streak}d (${player.best_daily_streak}d)</strong></div>
+            <div class="score-row"><span>Win Streak (Best)</span><strong>🔥 ${player.current_win_streak} (${player.best_win_streak})</strong></div>
+            <div class="score-row"><span>Critters Unlocked</span><strong>🎨 ${player.unlocked_count}/${THEMES.length}</strong></div>
+          </div>
+
+          ${isMe ? `<button class="btn-secondary" data-action="share-progress">📤 Share My Progress</button>` : ''}
+          <button class="btn-primary" data-action="close-modal">Close</button>
+        </div>
+      </div>
+    `;
+    this.renderModal();
+  }
+
   private openRulesModal(): void {
     const theme = getTheme(this.save.activeTheme);
     this.modalHtml = `
@@ -652,7 +777,7 @@ export class CritterdokuApp {
             <div><strong>2. One per row & column:</strong> No two ${theme.critterPlural} share a row or column.</div>
             <div><strong>3. No touching:</strong> ${theme.critterPlural} can't touch side-by-side or diagonally.</div>
             <div><strong>Controls:</strong> Tap once (or drag) to mark <strong>×</strong>. Tap an <strong>×</strong> to clear. <strong>Double-tap</strong> to place a ${theme.critterSingular}.</div>
-            <div><strong>Lives & Hints:</strong> You have 3 ${theme.treatPlural}. Clean solves earn extra Teaching Hints!</div>
+            <div><strong>Earning Hints:</strong> Earn 1 Teaching Hint every ${CLEAN_SOLVES_PER_HINT} Clean Solves (3/3 ${theme.treatPlural}, 0 hints), on Clean Dailies, or when promoted to a new league!</div>
           </div>
           <button class="btn-primary" data-action="start-tutorial">Play Interactive Tutorial</button>
           <button class="btn-secondary" data-action="close-modal">Got it</button>
@@ -680,20 +805,22 @@ export class CritterdokuApp {
           </div>
 
           <label style="font-size:12px;font-weight:800;color:var(--ink-muted);">
-            NICKNAME (SHOWN ON LEADERBOARD)
-            <input id="nickname-input" class="text-input" maxlength="20" value="${escapeHtml(this.save.playerName)}" style="margin-top:4px;" />
+            NICKNAME (SHOWN ON LIVE LEADERBOARD)
+            <input id="nickname-input" class="text-input" maxlength="24" value="${escapeHtml(this.save.playerName)}" style="margin-top:4px;" />
           </label>
 
           <div class="score-table">
+            <div class="score-row"><span>Campaign Level</span><strong>Level ${this.save.campaignLevel}</strong></div>
             <div class="score-row"><span>Lifetime Points</span><strong>${this.save.lifetimePoints.toLocaleString()}</strong></div>
-            <div class="score-row"><span>Puzzles Solved</span><strong>${this.save.totalSolved}</strong></div>
-            <div class="score-row"><span>Clean Solve Rate</span><strong>${cleanRate}%</strong></div>
+            <div class="score-row"><span>Puzzles Solved</span><strong>${this.save.totalSolved} (${cleanRate}% clean)</strong></div>
+            <div class="score-row"><span>Next Hint Progress</span><strong>💡 ${this.save.cleanSolveHintProgress}/${CLEAN_SOLVES_PER_HINT} clean</strong></div>
             <div class="score-row"><span>Win Streak (Best)</span><strong>${this.save.currentWinStreak} (${this.save.bestWinStreak})</strong></div>
             <div class="score-row"><span>Daily Streak (Best)</span><strong>${this.save.dailyStreak} (${this.save.bestDailyStreak})</strong></div>
             <div class="score-row"><span>Streak Shields</span><strong>🛡️ ${this.save.streakShields}/${MAX_SHIELDS}</strong></div>
           </div>
 
-          <button class="btn-primary" data-action="save-profile">Save & Close</button>
+          <button class="btn-secondary" data-action="share-progress">📤 Share My Progress Card</button>
+          <button class="btn-primary" data-action="save-profile">Save & Sync</button>
         </div>
       </div>
     `;
@@ -702,6 +829,13 @@ export class CritterdokuApp {
 
   private openSettingsModal(): void {
     const s = this.save.settings;
+    const syncLabel =
+      this.cloudSyncStatus === 'synced'
+        ? '☁️ Synced'
+        : this.cloudSyncStatus === 'offline'
+          ? 'Offline'
+          : 'Auto-syncs on win';
+
     this.modalHtml = `
       <div class="modal-backdrop" data-action="close-modal-bg">
         <div class="modal-card">
@@ -731,16 +865,37 @@ export class CritterdokuApp {
           </div>
 
           <div style="border-top:1.5px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px;">
-            <div class="setting-label">Device Backup / Sync Code</div>
-            <div class="setting-desc">Copy your save code to back up or transfer to another device.</div>
+            <div style="display:flex;align-items:center;justify-content:space-between;">
+              <div class="setting-label">☁️ Cloud Sync Key</div>
+              <span class="pill" style="font-size:11px;padding:2px 8px;">${syncLabel}</span>
+            </div>
+            <div class="setting-desc">Save this short key to sync your progress across Safari, Home Screen app, or another device!</div>
+            <div class="cloud-key-box">${escapeHtml(this.save.cloudKey)}</div>
             <div style="display:flex;gap:8px;">
-              <button class="btn-small" style="flex:1;padding:10px;" data-action="copy-sync">📋 Copy Sync Code</button>
-              <button class="btn-small secondary" style="flex:1;padding:10px;" data-action="toggle-import">📥 Restore Code</button>
+              <button class="btn-small" style="flex:1;padding:10px;" data-action="copy-cloud-key">📋 Copy Key</button>
+              <button class="btn-small secondary" style="flex:1;padding:10px;" data-action="sync-now">☁️ Sync Now</button>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:2px;">
+              <input id="cloud-key-input" class="text-input" placeholder="Link key (e.g. OTTER-4829-SHELL-7K)" style="flex:1;text-transform:uppercase;" />
+              <button class="btn-small" style="padding:10px 14px;" data-action="link-cloud-key">Load</button>
+            </div>
+            <div id="cloud-status-msg"></div>
+          </div>
+
+          <div style="border-top:1.5px solid var(--border);padding-top:12px;display:flex;flex-direction:column;gap:8px;">
+            <div class="setting-label">Offline Backup Code (CD1)</div>
+            <div style="display:flex;gap:8px;">
+              <button class="btn-small secondary" style="flex:1;padding:9px;" data-action="copy-sync">📋 Copy Backup</button>
+              <button class="btn-small secondary" style="flex:1;padding:9px;" data-action="toggle-import">📥 Restore Backup</button>
+            </div>
+            <div id="export-box" style="display:none;flex-direction:column;gap:4px;">
+              <textarea id="sync-export-text" class="sync-textarea" readonly></textarea>
             </div>
             <div id="import-box" style="display:none;flex-direction:column;gap:6px;">
-              <textarea id="sync-input" class="sync-textarea" placeholder="Paste CD1:... sync code here"></textarea>
-              <button class="btn-primary" style="padding:10px;" data-action="apply-sync">Restore Progress</button>
+              <textarea id="sync-input" class="sync-textarea" placeholder="Paste CD1:... backup code here"></textarea>
+              <button class="btn-primary" style="padding:10px;" data-action="apply-sync">Restore Backup</button>
             </div>
+            <div id="sync-status-msg"></div>
           </div>
 
           <button class="btn-secondary" data-action="start-tutorial">Replay Interactive Tutorial</button>
@@ -829,7 +984,7 @@ export class CritterdokuApp {
           </div>
           <div class="daily-banner-text">
             <div class="daily-banner-title">Daily Challenge · ${dailySize}×${dailySize}</div>
-            <div class="daily-banner-sub">${dailyDone ? 'Done for today! Tap to share result card.' : 'One board, same for everyone'}</div>
+            <div class="daily-banner-sub">${dailyDone ? 'Done for today! Tap to share result card.' : 'Clean solve earns 💡 +1 Hint!'}</div>
           </div>
           <span style="font-size:20px;">${dailyDone ? '✅' : '›'}</span>
         </button>
@@ -837,7 +992,7 @@ export class CritterdokuApp {
         <div class="home-stats-strip">
           <span class="pill accent">🔥 ${mult}× Next</span>
           <span class="pill">📅 ${this.save.dailyStreak}d Streak</span>
-          <span class="pill gold">💡 ${this.save.hints} Hints</span>
+          <span class="pill gold">💡 ${this.save.hints}/${MAX_HINTS} (${this.save.cleanSolveHintProgress}/${CLEAN_SOLVES_PER_HINT})</span>
           ${this.save.streakShields > 0 ? `<span class="pill green">🛡️ ${this.save.streakShields}</span>` : ''}
         </div>
 
@@ -931,7 +1086,7 @@ export class CritterdokuApp {
         </div>
 
         <div class="card" style="font-size:13px;color:var(--ink-muted);line-height:1.45;">
-          <strong>Daily Schedule:</strong> Boards gently ramp across the week — Mon/Tue <strong>6×6</strong>, Wed/Thu <strong>7×7</strong>, Fri/Sat <strong>8×8</strong>, and Sunday <strong>9×9</strong>. Tap any past date to play it or share your result card!
+          <strong>Daily Schedule:</strong> Boards gently ramp across the week — Mon/Tue <strong>6×6</strong>, Wed/Thu <strong>7×7</strong>, Fri/Sat <strong>8×8</strong>, and Sunday <strong>9×9</strong>. Cleanly solving today's Daily earns <strong>💡 +1 Hint</strong>!
         </div>
       </main>
     `;
@@ -939,12 +1094,84 @@ export class CritterdokuApp {
 
   private buildLeaguesHtml(): string {
     const league = LEAGUES[this.save.leagueIndex];
+    const switcherHtml = `
+      <div class="seg-tabs">
+        <button class="seg-btn ${this.rankView === 'live' ? 'active' : ''}" data-action="set-rank-view" data-view="live">🌍 Live Players</button>
+        <button class="seg-btn ${this.rankView === 'league' ? 'active' : ''}" data-action="set-rank-view" data-view="league">${league.badge} Weekly League</button>
+      </div>
+    `;
+
+    if (this.rankView === 'live') {
+      const list =
+        this.liveRange === 'weekly' ? this.livePlayersWeekly : this.livePlayersAllTime;
+      const rows = list || [];
+
+      const rowsHtml = this.loadingLeaderboard && list === null
+        ? `<div class="card" style="text-align:center;color:var(--ink-muted);font-weight:700;">Loading live players…</div>`
+        : rows.length === 0
+          ? `<div class="card" style="text-align:center;display:flex;flex-direction:column;gap:8px;align-items:center;">
+               <strong>Be the first on this week's live board!</strong>
+               <span style="font-size:13px;color:var(--ink-muted);">Complete a puzzle or tap Sync Now to publish your score and invite friends to join.</span>
+               <button class="btn-small" data-action="sync-and-refresh">☁️ Publish My Progress</button>
+             </div>`
+          : rows
+              .map((p, idx) => {
+                const t = getTheme(p.active_theme);
+                const rank = idx + 1;
+                const medal = rank === 1 ? '🥇' : rank === 2 ? '🥈' : rank === 3 ? '🥉' : `#${rank}`;
+                const isMe = Boolean(this.save.playerId && p.player_id === this.save.playerId);
+                const pts = this.liveRange === 'weekly' ? p.weekly_points : p.lifetime_points;
+                return `
+                  <button class="lb-row tappable ${isMe ? 'is-player' : ''}" data-action="view-player" data-player-id="${escapeHtml(p.player_id)}">
+                    <div class="lb-rank">${medal}</div>
+                    <div class="lb-avatar">${t.critterSvg}</div>
+                    <div class="lb-name-col">
+                      <div class="lb-name">${escapeHtml(p.display_name)}${isMe ? ' (You)' : ''}</div>
+                      <div class="lb-sub">
+                        <span>Lv.${p.campaign_level}</span>
+                        <span>· 📅 ${p.daily_streak}d</span>
+                        <span>· 🎨 ${p.unlocked_count}/${THEMES.length}</span>
+                      </div>
+                    </div>
+                    <div class="lb-pts">${pts.toLocaleString()}</div>
+                  </button>
+                `;
+              })
+              .join('');
+
+      return `
+        <main class="screen">
+          ${this.buildTopBarHtml('Leaderboards')}
+          ${switcherHtml}
+
+          <div class="card" style="display:flex;flex-direction:column;gap:10px;padding:12px 14px;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <div style="display:flex;gap:6px;">
+                <button class="btn-small ${this.liveRange === 'weekly' ? '' : 'secondary'}" data-action="set-live-range" data-range="weekly">This Week</button>
+                <button class="btn-small ${this.liveRange === 'alltime' ? '' : 'secondary'}" data-action="set-live-range" data-range="alltime">All-Time</button>
+              </div>
+              <button class="btn-small secondary" data-action="refresh-live">↻ Refresh</button>
+            </div>
+            <div style="font-size:12px;color:var(--ink-muted);font-weight:600;">
+              Tap any player to view their progress card — or share yours to invite friends!
+            </div>
+            <button class="btn-secondary" style="padding:10px 14px;font-size:14px;" data-action="share-progress">📤 Share My Progress</button>
+          </div>
+
+          <div class="league-list">${rowsHtml}</div>
+        </main>
+      `;
+    }
+
+    // Weekly League view (merges real players in this league + cozy rivals up to 20)
     const entries = buildWeeklyLeaderboard({
       weekKey: this.save.weekKey,
       leagueIndex: this.save.leagueIndex,
       playerName: this.save.playerName,
       playerTheme: this.save.activeTheme,
       playerWeeklyPoints: this.save.weeklyPoints,
+      playerId: this.save.playerId,
+      livePlayers: this.livePlayersWeekly ?? undefined,
     });
     const playerRank = getPlayerLeagueRank(entries);
     const canPromote = this.save.leagueIndex < LEAGUES.length - 1;
@@ -957,21 +1184,29 @@ export class CritterdokuApp {
             ? `<div class="promo-divider">▲ Top 5 Promote to ${LEAGUES[this.save.leagueIndex + 1].name} ▲</div>`
             : '';
         const medal = e.rank === 1 ? '🥇' : e.rank === 2 ? '🥈' : e.rank === 3 ? '🥉' : `#${e.rank}`;
+        const tag = e.liveRecord
+          ? `button class="lb-row tappable ${e.isPlayer ? 'is-player' : ''}" data-action="view-player" data-player-id="${escapeHtml(e.id)}"`
+          : `div class="lb-row ${e.isPlayer ? 'is-player' : ''}"`;
+        const closeTag = e.liveRecord ? 'button' : 'div';
         return `
           ${divider}
-          <div class="lb-row ${e.isPlayer ? 'is-player' : ''}">
+          <${tag}>
             <div class="lb-rank">${medal}</div>
             <div class="lb-avatar">${t.critterSvg}</div>
-            <div class="lb-name">${escapeHtml(e.name)}${e.isPlayer ? ' (You)' : ''}</div>
+            <div class="lb-name-col">
+              <div class="lb-name">${escapeHtml(e.name)}${e.isPlayer ? ' (You)' : ''}</div>
+              ${e.isLive && !e.isPlayer ? `<div class="lb-sub"><span class="live-badge">● Live</span><span>Tap to view progress</span></div>` : ''}
+            </div>
             <div class="lb-pts">${e.points.toLocaleString()}</div>
-          </div>
+          </${closeTag}>
         `;
       })
       .join('');
 
     return `
       <main class="screen">
-        ${this.buildTopBarHtml('Weekly League')}
+        ${this.buildTopBarHtml('Leaderboards')}
+        ${switcherHtml}
 
         <div class="card league-hero">
           <div class="league-badge-big">${league.badge}</div>
@@ -996,19 +1231,28 @@ export class CritterdokuApp {
   }
 
   private buildThemesHtml(): string {
+    const progress = {
+      lifetimePoints: this.save.lifetimePoints,
+      cleanSolves: this.save.cleanSolves,
+      campaignLevel: this.save.campaignLevel,
+      bestDailyStreak: this.save.bestDailyStreak,
+    };
+
     return `
       <main class="screen">
-        ${this.buildTopBarHtml('Critter Themes')}
+        ${this.buildTopBarHtml(`Critter Themes (${this.save.unlockedThemes.length}/${THEMES.length})`)}
 
         <div class="home-stats-strip">
-          <span class="pill gold">⭐ ${this.save.lifetimePoints.toLocaleString()} lifetime pts</span>
-          <span class="pill">📅 Best Daily Streak: ${this.save.bestDailyStreak}d</span>
+          <span class="pill gold">⭐ ${this.save.lifetimePoints.toLocaleString()} pts</span>
+          <span class="pill">✨ ${this.save.cleanSolves} Clean</span>
+          <span class="pill">📅 ${this.save.bestDailyStreak}d Best</span>
         </div>
 
         <div class="theme-grid">
           ${THEMES.map((t) => {
             const unlocked = this.save.unlockedThemes.includes(t.id);
             const active = this.save.activeTheme === t.id;
+            const pct = Math.round(getThemeProgressRatio(t, progress) * 100);
             return `
               <button
                 class="theme-card ${active ? 'active' : ''} ${unlocked ? '' : 'locked'}"
@@ -1025,7 +1269,8 @@ export class CritterdokuApp {
                     ? `<span class="pill accent" style="font-size:11px;padding:3px 9px;">Equipped</span>`
                     : unlocked
                       ? `<span class="pill green" style="font-size:11px;padding:3px 9px;">Tap to Equip</span>`
-                      : `<span class="pill" style="font-size:11px;padding:3px 9px;">🔒 ${escapeHtml(t.unlock.label)}</span>`
+                      : `<span class="pill" style="font-size:10.5px;padding:3px 8px;">🔒 ${escapeHtml(t.unlock.label)}</span>
+                         <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>`
                 }
               </button>
             `;
@@ -1039,8 +1284,8 @@ export class CritterdokuApp {
     const items: Array<{ id: TabId; icon: string; label: string }> = [
       { id: 'play', icon: '🎮', label: 'Play' },
       { id: 'daily', icon: '📅', label: 'Daily' },
-      { id: 'leagues', icon: '🏆', label: 'Leagues' },
-      { id: 'themes', icon: '🎨', label: 'Themes' },
+      { id: 'leagues', icon: '🏆', label: 'Ranks' },
+      { id: 'themes', icon: '🎨', label: 'Critters' },
     ];
     return `
       <nav class="bottom-nav" aria-label="Main navigation">
@@ -1186,15 +1431,20 @@ export class CritterdokuApp {
     } else {
       const isTut = this.session.mode === 'tutorial';
       const theme = getTheme(this.save.activeTheme);
+      const hintBadge = isTut
+        ? 'Free'
+        : this.save.hints > 0
+          ? `${this.save.hints}`
+          : `0 (${this.save.cleanSolveHintProgress}/${CLEAN_SOLVES_PER_HINT})`;
       footer.innerHTML = `
         <div class="hint-bar">
           <button
             class="hint-trigger-btn"
             data-action="request-hint"
-            ${!isTut && this.save.hints <= 0 ? 'disabled' : ''}
+            ${!isTut && this.save.hints <= 0 ? 'style="opacity:0.62;"' : ''}
           >
             <span>💡 Teaching Hint</span>
-            <span class="hint-count-badge">${isTut ? 'Free' : this.save.hints}</span>
+            <span class="hint-count-badge">${hintBadge}</span>
           </button>
           ${isTut ? `<button class="btn-small secondary" style="padding:12px 14px;" data-action="skip-tutorial">Skip</button>` : ''}
         </div>
@@ -1221,7 +1471,34 @@ export class CritterdokuApp {
           case 'switch-tab':
             this.tab = (el.dataset.tab as TabId) || 'play';
             this.render();
+            if (this.tab === 'leagues') {
+              void this.refreshLiveLeaderboard(false);
+            }
             break;
+          case 'set-rank-view':
+            this.rankView = (el.dataset.view as RankView) || 'live';
+            this.render();
+            void this.refreshLiveLeaderboard(false);
+            break;
+          case 'set-live-range':
+            this.liveRange = (el.dataset.range as LiveRange) || 'weekly';
+            this.render();
+            break;
+          case 'refresh-live':
+            void this.refreshLiveLeaderboard(true);
+            break;
+          case 'sync-and-refresh': {
+            const ok = await this.syncToCloud(false);
+            if (ok) void this.refreshLiveLeaderboard(true);
+            break;
+          }
+          case 'view-player': {
+            const pid = el.dataset.playerId;
+            const all = [...(this.livePlayersWeekly || []), ...(this.livePlayersAllTime || [])];
+            const found = all.find((p) => p.player_id === pid);
+            if (found) this.openPlayerCardModal(found);
+            break;
+          }
           case 'start-campaign':
           case 'win-next-campaign':
             this.startCampaign();
@@ -1292,9 +1569,15 @@ export class CritterdokuApp {
           case 'save-profile': {
             const input = document.getElementById('nickname-input') as HTMLInputElement | null;
             const trimmed = input?.value.trim();
-            if (trimmed) this.save.playerName = trimmed.slice(0, 20);
+            if (trimmed) this.save.playerName = trimmed.slice(0, 24);
             this.persist();
             this.closeModal();
+            void this.syncToCloud(false).then((ok) => {
+              if (ok) {
+                this.livePlayersWeekly = null;
+                this.livePlayersAllTime = null;
+              }
+            });
             if (!this.session) this.render();
             break;
           }
@@ -1305,6 +1588,7 @@ export class CritterdokuApp {
               this.persist();
               this.applyThemeVars();
               this.showToast(`Switched to ${getTheme(tid).name}!`);
+              void this.syncToCloud(true);
               this.render();
             }
             break;
@@ -1334,10 +1618,65 @@ export class CritterdokuApp {
                 : 'Boards will start completely empty.'
             );
             break;
+          case 'copy-cloud-key': {
+            const ok = await copyTextOnly(this.save.cloudKey);
+            this.showToast(ok ? `📋 Copied ${this.save.cloudKey}` : 'Select the key box above to copy.');
+            break;
+          }
+          case 'sync-now': {
+            const statusEl = document.getElementById('cloud-status-msg');
+            if (statusEl) statusEl.innerHTML = `<div class="inline-status">Syncing to cloud…</div>`;
+            const ok = await this.syncToCloud(true);
+            if (statusEl) {
+              statusEl.innerHTML = ok
+                ? `<div class="inline-status ok">☁️ Cloud save updated! Use key <strong>${escapeHtml(this.save.cloudKey)}</strong> on any device.</div>`
+                : `<div class="inline-status err">Could not reach cloud server. Try again when online.</div>`;
+            }
+            break;
+          }
+          case 'link-cloud-key': {
+            const input = document.getElementById('cloud-key-input') as HTMLInputElement | null;
+            const statusEl = document.getElementById('cloud-status-msg');
+            const entered = (input?.value || '').trim().toUpperCase().replace(/\s+/g, '');
+            if (statusEl) statusEl.innerHTML = `<div class="inline-status">Loading cloud save…</div>`;
+            const res = await pullCloudSave(entered);
+            if (!res.ok || !res.save) {
+              if (statusEl) {
+                statusEl.innerHTML = `<div class="inline-status err">${escapeHtml(res.error || 'Key not found.')}</div>`;
+              }
+              break;
+            }
+            const restored = hydrateSave({
+              ...res.save,
+              cloudKey: entered,
+              playerId: res.playerId || res.save.playerId || null,
+            });
+            this.save = restored;
+            sound.enabled = this.save.settings.soundEnabled;
+            this.persist();
+            this.livePlayersWeekly = null;
+            this.livePlayersAllTime = null;
+            this.closeModal();
+            this.session = null;
+            this.showToast(`☁️ Loaded ${this.save.playerName} (Level ${this.save.campaignLevel})!`);
+            this.render();
+            break;
+          }
           case 'copy-sync': {
             const code = exportSyncCode(this.save);
-            const res = await shareOrCopyText(code);
-            this.showToast(res === 'failed' ? 'Could not copy sync code.' : '📋 Sync code copied!');
+            const exportBox = document.getElementById('export-box');
+            const exportText = document.getElementById('sync-export-text') as HTMLTextAreaElement | null;
+            if (exportBox && exportText) {
+              exportBox.style.display = 'flex';
+              exportText.value = code;
+            }
+            const ok = await copyTextOnly(code);
+            const statusEl = document.getElementById('sync-status-msg');
+            if (statusEl) {
+              statusEl.innerHTML = ok
+                ? `<div class="inline-status ok">📋 Backup code copied! You can also copy it from the box above.</div>`
+                : `<div class="inline-status">Tap the box above to select & copy your backup code.</div>`;
+            }
             break;
           }
           case 'toggle-import': {
@@ -1347,24 +1686,34 @@ export class CritterdokuApp {
           }
           case 'apply-sync': {
             const ta = document.getElementById('sync-input') as HTMLTextAreaElement | null;
+            const statusEl = document.getElementById('sync-status-msg');
             try {
               const restored = importSyncCode(ta?.value || '');
               this.save = restored;
               sound.enabled = this.save.settings.soundEnabled;
               this.persist();
+              void this.syncToCloud(true);
               this.closeModal();
               this.session = null;
-              this.showToast('✅ Progress restored!');
+              this.showToast(`✅ Restored ${this.save.playerName} (Level ${this.save.campaignLevel})!`);
               this.render();
             } catch (err) {
-              this.showToast(err instanceof Error ? err.message : 'Invalid sync code.');
+              const msg = err instanceof Error ? err.message : 'Invalid backup code.';
+              if (statusEl) statusEl.innerHTML = `<div class="inline-status err">${escapeHtml(msg)}</div>`;
+              else this.showToast(msg);
             }
             break;
           }
           case 'share-daily': {
             const txt = el.dataset.share || '';
-            const res = await shareOrCopyText(txt);
+            const res = await shareOrCopyText(txt, 'Critterdoku Daily');
             this.showToast(res === 'shared' ? 'Shared!' : res === 'copied' ? '📋 Daily card copied!' : 'Copy failed');
+            break;
+          }
+          case 'share-progress': {
+            const txt = buildProgressShareText(this.save);
+            const res = await shareOrCopyText(txt, 'My Critterdoku Progress');
+            this.showToast(res === 'shared' ? 'Shared!' : res === 'copied' ? '📋 Progress card copied!' : 'Copy failed');
             break;
           }
           case 'cal-prev':

@@ -1,4 +1,5 @@
 import { SeededRNG, hashSeed } from '../engine/prng';
+import type { LivePlayerRecord } from './cloud';
 import type { ThemeId } from './themes';
 
 export interface LeagueDef {
@@ -34,7 +35,10 @@ const RIVAL_SUFFIXES = [
   'Otter', 'Fox', 'Capy', 'Frog', 'Owl', 'Bee', 'Penguin', 'Cat', 'Paws', 'Tail', 'Whisker', 'Snout',
 ];
 
-const RIVAL_THEMES: ThemeId[] = ['otter', 'fox', 'capybara', 'frog', 'owl', 'bee', 'penguin', 'cat'];
+const RIVAL_THEMES: ThemeId[] = [
+  'otter', 'fox', 'capybara', 'frog', 'hedgehog', 'bunny', 'owl',
+  'redpanda', 'bee', 'shiba', 'axolotl', 'koala', 'penguin', 'cat',
+];
 
 export interface LeaderboardEntry {
   id: string;
@@ -42,11 +46,13 @@ export interface LeaderboardEntry {
   themeId: ThemeId;
   points: number;
   isPlayer: boolean;
+  isLive: boolean;
+  liveRecord?: LivePlayerRecord;
   rank: number;
   inPromotionZone: boolean;
 }
 
-/** ISO-like Monday week key, e.g. "2026-W52" based on local Monday 00:00 */
+/** ISO-like Monday week key, e.g. "week-2026-12-28" based on local Monday 00:00 */
 export function getWeekKey(now: Date = new Date()): string {
   const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const day = d.getDay(); // 0=Sun..6=Sat
@@ -58,7 +64,7 @@ export function getWeekKey(now: Date = new Date()): string {
   return `week-${y}-${m}-${dd}`;
 }
 
-/** Fraction [0.05, 1.0] of the current Monday–Sunday week elapsed */
+/** Fraction [0.06, 1.0] of the current Monday–Sunday week elapsed */
 export function getWeekProgress(now: Date = new Date()): number {
   const start = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const day = start.getDay();
@@ -85,13 +91,18 @@ export function getDaysLeftInWeek(now: Date = new Date()): string {
   return `${diffHours}h left`;
 }
 
-/** Generates the deterministic weekly simulated leaderboard cohort around the player */
+/**
+ * Builds the 20-player Weekly League leaderboard:
+ * Includes real live players in the same league + week first, then fills remaining slots with deterministic cozy rivals.
+ */
 export function buildWeeklyLeaderboard(params: {
   weekKey: string;
   leagueIndex: number;
   playerName: string;
   playerTheme: ThemeId;
   playerWeeklyPoints: number;
+  playerId?: string | null;
+  livePlayers?: LivePlayerRecord[];
   now?: Date;
 }): LeaderboardEntry[] {
   const league = LEAGUES[Math.min(LEAGUES.length - 1, Math.max(0, params.leagueIndex))];
@@ -99,11 +110,34 @@ export function buildWeeklyLeaderboard(params: {
   const progress = getWeekProgress(params.now ?? new Date());
 
   const usedNames = new Set<string>([params.playerName.toLowerCase()]);
-  const rivals: Omit<LeaderboardEntry, 'rank' | 'inPromotionZone'>[] = [];
+  const combined: Omit<LeaderboardEntry, 'rank' | 'inPromotionZone'>[] = [];
 
-  // 19 simulated rivals with a realistic bell/ladder curve
-  const rivalCount = 19;
-  for (let i = 0; i < rivalCount; i++) {
+  // 1. Add real live players in this league (excluding self)
+  const realPeers = (params.livePlayers || [])
+    .filter(
+      (p) =>
+        p.league_index === league.index &&
+        p.week_key === params.weekKey &&
+        (!params.playerId || p.player_id !== params.playerId)
+    )
+    .slice(0, 19);
+
+  for (const p of realPeers) {
+    usedNames.add(p.display_name.toLowerCase());
+    combined.push({
+      id: p.player_id,
+      name: p.display_name,
+      themeId: p.active_theme,
+      points: p.weekly_points,
+      isPlayer: false,
+      isLive: true,
+      liveRecord: p,
+    });
+  }
+
+  // 2. Fill remaining slots up to 19 peers with simulated cozy rivals
+  const rivalsNeeded = Math.max(0, 19 - realPeers.length);
+  for (let i = 0; i < rivalsNeeded; i++) {
     let name = '';
     for (let tries = 0; tries < 20; tries++) {
       const cand = `${rng.pick(RIVAL_PREFIXES)}${rng.pick(RIVAL_SUFFIXES)}`;
@@ -115,7 +149,6 @@ export function buildWeeklyLeaderboard(params: {
     }
     if (!name) name = `CritterFan${i + 1}`;
 
-    // Distribution: top 3 are ambitious, middle 10 moderate, bottom 6 casual
     const tierFactor =
       i < 3
         ? 0.95 + rng.next() * 0.45
@@ -123,30 +156,29 @@ export function buildWeeklyLeaderboard(params: {
           ? 0.42 + rng.next() * 0.52
           : 0.08 + rng.next() * 0.34;
 
-    // Slight individual activity curve so rivals climb naturally day by day
     const burst = Math.pow(progress, 0.8 + rng.next() * 0.45);
     const rawPts = league.weeklyPace * tierFactor * burst;
     const points = Math.max(120, Math.round(rawPts / 10) * 10);
 
-    rivals.push({
+    combined.push({
       id: `rival-${i}`,
       name,
       themeId: rng.pick(RIVAL_THEMES),
       points,
       isPlayer: false,
+      isLive: false,
     });
   }
 
-  const combined = [
-    ...rivals,
-    {
-      id: 'player',
-      name: params.playerName,
-      themeId: params.playerTheme,
-      points: params.playerWeeklyPoints,
-      isPlayer: true,
-    },
-  ];
+  // 3. Add the player
+  combined.push({
+    id: params.playerId || 'player',
+    name: params.playerName,
+    themeId: params.playerTheme,
+    points: params.playerWeeklyPoints,
+    isPlayer: true,
+    isLive: true,
+  });
 
   combined.sort((a, b) => {
     if (b.points !== a.points) return b.points - a.points;

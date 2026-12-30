@@ -9,11 +9,15 @@ export interface ScoreBreakdown {
   isPureLogic: boolean;
   isCleanSolve: boolean;
   earnedHint: boolean;
+  earnedHintReason: string | null;
+  nextCleanSolveHintProgress: number;
   earnedShield: boolean;
 }
 
 export const MAX_MULTIPLIER = 5;
-export const MAX_HINTS = 10;
+export const STARTING_HINTS = 1;
+export const MAX_HINTS = 5;
+export const CLEAN_SOLVES_PER_HINT = 5;
 export const MAX_SHIELDS = 2;
 
 /** Returns base per-critter & completion points scaled by grid size */
@@ -48,6 +52,7 @@ export function calculateWinScore(params: {
   livesRemaining: number;
   hintsUsed: number;
   winStreakBeforeWin: number;
+  cleanSolveHintProgressBeforeWin?: number;
   dailyStreakAfterWin?: number;
   isDaily?: boolean;
 }): ScoreBreakdown {
@@ -66,8 +71,28 @@ export function calculateWinScore(params: {
   const totalPoints = subtotal * multiplier;
 
   const newWinStreak = params.winStreakBeforeWin + 1;
-  // Earn +1 hint for every Clean Solve OR every 3 consecutive wins
-  const earnedHint = isCleanSolve || newWinStreak % 3 === 0;
+
+  // Tighter earned hint economy:
+  // - Clean Daily Challenge earns +1 hint directly
+  // - Otherwise every 5th Clean Solve earns +1 hint
+  let nextCleanProgress = params.cleanSolveHintProgressBeforeWin ?? 0;
+  let earnedHint = false;
+  let earnedHintReason: string | null = null;
+
+  if (isCleanSolve) {
+    if (params.isDaily) {
+      earnedHint = true;
+      earnedHintReason = 'Clean Daily Solve';
+    } else {
+      nextCleanProgress += 1;
+      if (nextCleanProgress >= CLEAN_SOLVES_PER_HINT) {
+        earnedHint = true;
+        earnedHintReason = `${CLEAN_SOLVES_PER_HINT} Clean Solves`;
+        nextCleanProgress = 0;
+      }
+    }
+  }
+
   // Earn a Streak Shield every 5 consecutive wins OR every 5-day Daily Streak
   const earnedShield =
     newWinStreak % 5 === 0 ||
@@ -86,6 +111,8 @@ export function calculateWinScore(params: {
     isPureLogic,
     isCleanSolve,
     earnedHint,
+    earnedHintReason,
+    nextCleanSolveHintProgress: nextCleanProgress,
     earnedShield,
   };
 }
